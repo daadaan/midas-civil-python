@@ -1,4 +1,5 @@
-from ._mapi import MidasAPI , NX
+from ._mapi import MidasAPI , NX , _inputError
+import numbers
 # from ._model import *
 
 from typing import Literal, Optional, cast
@@ -60,24 +61,24 @@ class LoadCombination:
         Sample: LoadCombination('LCB1', [('Dead Load(CS)',1.5), ('Temperature(ST)',0.9)], 'General', 'Active', 'Add')"""
         if id == None: id =0
         if not isinstance(case, list):
-            print("case should be a list that contains tuple of load cases & factors.\nEg: [('Load1(ST)', 1.5), ('Load2(ST)',0.9)]")
+            _inputError("case should be a list that contains tuple of load cases & factors.\nEg: [('Load1(ST)', 1.5), ('Load2(ST)',0.9)]")
             return
         for i in case:
             if not isinstance(i, tuple):
-                print(f"{i} is not a tuple.  case should be a list that contains tuple of load cases & factors.\nEg: [('Load1(ST)', 1.5), ('Load2(ST)',0.9)]")
+                _inputError(f"{i} is not a tuple.  case should be a list that contains tuple of load cases & factors.\nEg: [('Load1(ST)', 1.5), ('Load2(ST)',0.9)]")
                 return
             if not isinstance(i[0], str):
-                print(f"{i[0]} is not a string.  case should be a list that contains tuple of load cases & factors.\nEg: [('Load1(ST)', 1.5), ('Load2(ST)',0.9)]")
+                _inputError(f"{i[0]} is not a string.  case should be a list that contains tuple of load cases & factors.\nEg: [('Load1(ST)', 1.5), ('Load2(ST)',0.9)]")
                 return
             if i[0][-1] != ")":
-                print(f"Load case type is not mentioned for {i[0]}.  case should be a list that contains tuple of load cases & factors.\nEg: [('Load1(ST)', 1.5), ('Load2(ST)',0.9)]")
+                _inputError(f"Load case type is not mentioned for {i[0]}.  case should be a list that contains tuple of load cases & factors.\nEg: [('Load1(ST)', 1.5), ('Load2(ST)',0.9)]")
                 return
-            if not isinstance(i[1],(int, float)):
-                print(f"{i[1]} is not a number.  case should be a list that contains tuple of load cases & factors.\nEg: [('Load1(ST)', 1.5), ('Load2(ST)',0.9)]")
+            if not isinstance(i[1], numbers.Real) or isinstance(i[1], bool):
+                _inputError(f"{i[1]} is not a number.  case should be a list that contains tuple of load cases & factors.\nEg: [('Load1(ST)', 1.5), ('Load2(ST)',0.9)]")
                 return
 
         if classification not in LoadCombination.valid[:-1]:
-            print(f'"{classification}" is not a valid input.  It is changed to "General".')
+            if NX.SHOW_OUPTUT_IN_TERMINAL: print(f'"{classification}" is not a valid input.  It is changed to "General".')
             classification = "General"
             
         if classification in ["General", "Seismic"]:
@@ -95,7 +96,7 @@ class LoadCombination:
             id = max([i.ID for i in LoadCombination.data]) + 1
         elif id != 0 and id in [i.ID for i in LoadCombination.data]:
             if classification in [i.CLS for i in LoadCombination.data if i.ID == id]:
-                print(f"ID {id} is already defined.  Existing combination would be replaced.")
+                if NX.SHOW_OUPTUT_IN_TERMINAL: print(f"ID {id} is already defined.  Existing combination would be replaced.")
                 
         
         combo = []
@@ -120,10 +121,10 @@ class LoadCombination:
     @classmethod
     def json(cls, classification = "All"):
         if len(LoadCombination.data) == 0:
-            print("No Load Combinations defined!  Define the load combination using the 'LoadCombination' class before making json file.")
-            return
+            # if NX.SHOW_OUPTUT_IN_TERMINAL: print("No Load Combinations defined!  Define the load combination using the 'LoadCombination' class before making json file.")
+            return {}
         if classification not in LoadCombination.valid:
-            print(f'"{classification}" is not a valid input.  It is changed to "General".')
+            if NX.SHOW_OUPTUT_IN_TERMINAL: print(f'"{classification}" is not a valid input.  It is changed to "General".')
             classification = "General"
         json = {k:{'Assign':{}} for k in LoadCombination.valid[:-1]}
         for i in LoadCombination.data:
@@ -141,7 +142,7 @@ class LoadCombination:
     @classmethod
     def get(cls, classification = "All"):
         if classification not in LoadCombination.valid:
-            print(f'"{classification}" is not a valid input.  It is changed to "General".')
+            if NX.SHOW_OUPTUT_IN_TERMINAL: print(f'"{classification}" is not a valid input.  It is changed to "General".')
             classification = "General"
         combos = {k:{} for k in LoadCombination.valid[:-1]}
         for i in LoadCombination.valid[:-1]:
@@ -159,7 +160,7 @@ class LoadCombination:
             # print("No Load Combinations defined!  Define the load combination using the 'LoadCombination' class before creating these in the model.")
             return
         if classification not in LoadCombination.valid:
-            print(f'"{classification}" is not a valid input.  It is changed to "General".')
+            if NX.SHOW_OUPTUT_IN_TERMINAL: print(f'"{classification}" is not a valid input.  It is changed to "General".')
             classification = "General"
         json = LoadCombination.json(classification)
         if not json:
@@ -189,14 +190,16 @@ class LoadCombination:
                     MidasAPI("PUT", endpoint, json[i])   #Create new combination
     
     @classmethod
-    def sync(cls, classification = "All"):
+    def sync(cls, classification:_classification = "All"):
         LoadCombination.clear()
         json = LoadCombination.get(classification)
         if json:
             keys = list(json.keys())
+            # print(json)
+            # print(keys)
             for i in keys:
                 endpoint = LoadCombination.com_map.get(i)
-                if endpoint is None:
+                if endpoint is None or not json[i]:
                     continue
                 root_key = endpoint[4:]
                 section = json[i].get(root_key, {})
@@ -205,25 +208,26 @@ class LoadCombination:
                     for j in range(len(v['vCOMB'])):
                         c.append((v['vCOMB'][j]['LCNAME'] + "("+ v['vCOMB'][j]['ANAL'] + ")", v['vCOMB'][j]['FACTOR']))
                     LoadCombination(v['NAME'], c, cast(_classification, i), v['ACTIVE'], v['iTYPE'], int(k), v['DESC'])
-    
-    @classmethod
-    def delete(cls, classification = "All", ids = []):
-        json = LoadCombination.json(classification)
-        if not json:
-            print("No load combinations are defined to delete.")
-            return
 
+    @classmethod
+    def delete(cls, classification:_classification = "All", ids = []):
+        # Fork: DELETE only the ids that exist in the model (a DELETE naming a
+        # missing id returns "error status"). 1.8.0: also drop them locally, and
+        # look in the model, not only in the locally defined combinations.
         requested_ids = set()
         for i in ids:
             try:
                 requested_ids.add(int(i))
             except (TypeError, ValueError):
                 continue
-
+        cls.data = [comb for comb in cls.data
+                    if not ((classification == 'All' or comb.CLS == classification)
+                            and int(getattr(comb, 'ID', -1)) in requested_ids)]
         if not requested_ids:
             return
 
-        for i in list(json.keys()):
+        names = list(LoadCombination.com_map) if classification == 'All' else [classification]
+        for i in names:
             endpoint = LoadCombination.com_map.get(i)
             if endpoint is None:
                 continue
@@ -234,6 +238,9 @@ class LoadCombination:
                 MidasAPI("DELETE", endpoint + delete_suffix)
 
     @classmethod
-    def clear(cls):
-        cls.data = []
+    def clear(cls, classification:_classification = "All"):
+        if classification == 'All':
+            cls.data = []
+        else:
+            cls.data = [comb for comb in cls.data if comb.CLS != classification]
 #---------------------------------------------------------------------------------------------------------------

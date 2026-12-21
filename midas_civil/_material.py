@@ -56,12 +56,12 @@ class Material:
 
     @staticmethod
     def create_only():
-        """Push all locally defined materials to midas Civil NX (materials only, no time-dependent data)."""
+        """Push all locally defined materials to MIDAS CIVIL NX (materials only, no time-dependent data)."""
         return MidasAPI("PUT","/db/MATL",Material.json())
 
     @staticmethod
     def get():
-        """Fetch all materials currently defined in the midas Civil NX model."""
+        """Fetch all materials currently defined in the MIDAS CIVIL NX model."""
         return MidasAPI("GET","/db/MATL")
 
 
@@ -76,6 +76,7 @@ class Material:
         """Clear the local material cache without touching the model."""
         Material.mats=[]
         Material.ids=[]
+        Material._dic = {}
 
     @staticmethod
     def sync(bMaterialParam=False):
@@ -109,10 +110,10 @@ class Material:
     
     @staticmethod
     def create():
-        if Material.mats!=[] : Material.create_only()
-        if CreepShrinkage.mats!=[] : CreepShrinkage.create()
-        if CompStrength.mats!=[] : CompStrength.create()
-        if TDMatLink.json()!={'Assign':{}} : TDMatLink.create()
+        if Material.mats : Material.create_only()
+        if CreepShrinkage.mats : CreepShrinkage.create()
+        if CompStrength.mats : CompStrength.create()
+        if TDMatLink.mats : TDMatLink.create()
         if ChangeProperty.data: ChangeProperty.create()
         
     
@@ -1758,10 +1759,10 @@ class TDMatLink:
 
     @staticmethod
     def sync():
+        TDMatLink.clear()
         a = TDMatLink.get()
         if a != {'message': ''}:
-            if list(a['TMAT'].keys()) != []:
-                TDMatLink.mats = {}
+            if list(a['TMAT'].keys()):
                 for j in a['TMAT'].keys():
                     TDMatLink(int(j), a['TMAT'][j].get('TDMT_NAME', ''), a['TMAT'][j].get('TDME_NAME', ''))
 
@@ -1805,7 +1806,7 @@ class ChangeProperty:
     @staticmethod
     def delete():
         MidasAPI("DELETE","/db/EDMP")
-        TDMatLink.clear()
+        ChangeProperty.clear()
 
     @staticmethod
     def clear():

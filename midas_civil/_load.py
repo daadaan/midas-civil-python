@@ -1,8 +1,10 @@
-from ._mapi import MidasAPI
+from ._mapi import MidasAPI, NX , _inputError
+from ._utils import _isInt, _isIntList
 from ._group import Group
 from ._element import elemByID
 import numpy as np
 from typing import Literal
+import numbers
 
 _presDir = Literal['LX','LY','LZ','GX','GY','GZ','VECTOR']
 _beamLoadDir = Literal['LX','LY','LZ','GX','GY','GZ']
@@ -25,24 +27,27 @@ _PlaneLoadType= Literal['POINT','LINE','AREA']
 # -----  Extend for list of nodes/elems -----
 
 def _ADD_NodalLoad(self):
-    if isinstance(self.NODE,int):
+    if _isInt(self.NODE):
+        self.NODE = int(self.NODE)
         Load.Nodal.data.append(self)
-    elif isinstance(self.NODE,(list,tuple,set)):
+    elif _isIntList(self.NODE):
         for nID in self.NODE:
             Load.Nodal(nID,self.LCN,self.LDGR,self.FX,self.FY,self.FZ,self.MX,self.MY,self.MZ,self.ID)
 
 def _ADD_PressureLoad(self):
-    if isinstance(self.ELEM,int):
+    if _isInt(self.ELEM):
+        self.ELEM = int(self.ELEM)
         Load.Pressure.data.append(self)
-    elif isinstance(self.ELEM,(list,tuple,set)):
+    elif _isIntList(self.ELEM):
         for eID in self.ELEM:
             Load.Pressure(eID,self.LCN,self.LDGR,self.DIR,self.PRES,self.VECTOR,self.bPROJ,self.ID)
 
 
 def _ADD_BeamLoad(self):
-    if isinstance(self.ELEMENT,int):
+    if _isInt(self.ELEMENT):
+        self.ELEMENT = int(self.ELEMENT)
         Load.Beam.data.append(self)
-    elif isinstance(self.ELEMENT,(list,tuple,set)):
+    elif _isIntList(self.ELEMENT):
         for eID in self.ELEMENT:
             Load.Beam(eID,self.LCN,self.LDGR,self.VALUE,self.DIRECTION,self.D,self.P,self.CMD,self.TYPE,self.USE_ECCEN,self.USE_PROJECTION,
                       self.ECCEN_DIR,self.ECCEN_TYPE,self.IECC,self.JECC,self.USE_H,self.I_H,self.J_H,self.ID)
@@ -60,16 +65,18 @@ def _ADD_LoadCase(self):
         Load_Case.maxNO = max(Load_Case.maxNO,self.NO[i])
         
 def _ADD_NodalMass(self):
-    if isinstance(self.NODE_ID,int):
+    if _isInt(self.NODE_ID):
+        self.NODE_ID = int(self.NODE_ID)
         Load.NodalMass.data.append(self)
-    elif isinstance(self.NODE_ID,(list,tuple,set,)):
+    elif _isIntList(self.NODE_ID):
         for nID in self.NODE_ID:
             Load.NodalMass(nID,self.MX,self.MY,self.MZ,self.RMX,self.RMY,self.RMZ)
 
 def _ADD_SpDisp(self):
-    if isinstance(self.NODE,int):
+    if _isInt(self.NODE):
+        self.NODE = int(self.NODE)
         Load.SpDisp.data.append(self)
-    elif isinstance(self.NODE,(list,tuple,set,)):
+    elif _isIntList(self.NODE):
         for nID in self.NODE:
             Load.SpDisp(nID,self.LCN,self.LDGR,self.VALUES,self.ID)
 
@@ -121,7 +128,7 @@ class Load_Case:
                     }
             else:
                 ng.append(i.TYPE)
-        if ng != []: print(f"These load case types are incorrect: {ng}.\nPlease check API Manual.")
+        if NX.SHOW_OUPTUT_IN_TERMINAL and ng != []: print(f"These load case types are incorrect: {ng}.\nPlease check API Manual.")
         return json
     
     @staticmethod
@@ -199,7 +206,7 @@ class Load:
 
             chk = 0
             for i in Load_Case.cases:
-                if load_case in i.NAME: chk = 1
+                if load_case == i.NAME: chk = 1
             if chk == 0: Load_Case("D", load_case)
             
             if load_group != "":
@@ -208,14 +215,14 @@ class Load:
                 if load_group in a: chk = 1
                 if chk == 0: Group.Load(load_group)
 
-            if type(value)==int:
+            if isinstance(value,(int,float)):
                 if dir == "X":
                     fv = [value, 0, 0]
                 elif dir == "Y":
                     fv = [0, value, 0]
                 else:
                     fv = [0, 0, value]
-            elif type(value)==list:
+            elif isinstance(value,(list,tuple,np.ndarray)):
                 fv = value
                 dir = 'VECTOR'
             else: fv = [0,0,-1]
@@ -278,7 +285,6 @@ class Load:
                     
                     Load.SW(a['BODF'][i]['LCNAME'], di, va, a['BODF'][i]['GROUP_NAME'])
     
-    
     #--------------------------------   NODAL LOADS  ------------------------------------------------------------
 
     #18 Class to add Nodal Loads:
@@ -292,7 +298,7 @@ class Load:
 
             chk = 0
             for i in Load_Case.cases:
-                if load_case in i.NAME: chk = 1
+                if load_case == i.NAME: chk = 1
             if chk == 0: Load_Case("D", load_case)
             if load_group != "":
                 chk = 0
@@ -401,13 +407,15 @@ class Load:
 
             chk = 0
             for i in Load_Case.cases:
-                if load_case in i.NAME: chk = 1
+                if load_case == i.NAME: chk = 1
             if chk == 0: Load_Case("D", load_case)
             if load_group != "":
                 chk = 0
                 a = [v['NAME'] for v in Group.Load.json()["Assign"].values()]
                 if load_group in a: chk = 1
                 if chk == 0: Group.Load(load_group)
+            D = list(D)
+            P = list(P)
             D = (D + [0] * 4)[:4]
             P = (P + [0] * 4)[:4]
             if P == [0, 0, 0, 0]: P = [value, value, 0, 0]
@@ -441,7 +449,7 @@ class Load:
             self.P = P
             self.USE_H = adnl_h
             self.I_H = adnl_h_i
-            if adnl_h == 0:
+            if adnl_h_j == 0:
                 self.USE_JH = False
                 self.J_H = 0
             else:
@@ -599,9 +607,9 @@ class Load:
             for case in load_case:
                 chk = 0
                 for i in Load_Case.cases:
-                    if case in i.NAME:
+                    if case == i.NAME:
                         chk = 1
-                if chk == 0:
+                if NX.SHOW_OUPTUT_IN_TERMINAL and chk == 0:
                     print(f"Warning: Load case '{case}' does not exist!")
             
             self.DIR = dir
@@ -1010,7 +1018,7 @@ class Load:
                         sub_beam_no=item.get('SUB_BEAM_NUM', 0),
                         sub_beam_angle=item.get('SUB_BEAM_ANGLE', 0),
                         unit_selfweight=item.get('UNIT_SELF_WEIGHT', 0),
-                        opt_projection=item.get('OPT_PROJECTION', False),
+                        bProjection=item.get('OPT_PROJECTION', False),
                         exclude_inner_elem_area=item.get('OPT_EXCLUDE_INNER_ELEM_AREA', False),
                         allow_polygon_type_unit_area=item.get('OPT_ALLOW_POLYGON_TYPE_UNIT_AREA', False),
                         id=int(i)
@@ -1034,7 +1042,7 @@ class Load:
             # Check if load case exists - give warning if not
             chk = 0
             for i in Load_Case.cases:
-                if load_case in i.NAME:
+                if load_case == i.NAME:
                     chk = 1
             if chk == 0:
                 Load_Case("D", load_case)
@@ -1152,7 +1160,9 @@ class Load:
                     elem_IDS.append(eID)
                     elem_LEN.append(elm_len)
                     # print(f"ID = {eID} LEN = {elm_len}")
-                except: pass
+                except:
+                    _inputError("Length of Elements cannot be computed. Kindly make sure that elements are Beam type and node information is available.")
+                    
             cum_LEN = np.insert(np.cumsum(elem_LEN),0,0)
             tot_LEN = cum_LEN[-1]
 
@@ -1218,7 +1228,7 @@ class Load:
 
             chk = 0
             for i in Load_Case.cases:
-                if load_case in i.NAME: chk = 1
+                if load_case == i.NAME: chk = 1
             if chk == 0: Load_Case("D", load_case)
             if load_group != "":
                 chk = 0
@@ -1226,7 +1236,7 @@ class Load:
                 if load_group in a: chk = 1
                 if chk == 0: Group.Load(load_group)
 
-            P = [P] if isinstance(P,(int,float)) else P
+            P = [P] if isinstance(P,numbers.Real) else P
             self.ELEM = element
             self.LCN = load_case
             self.LDGR = load_group
@@ -1334,6 +1344,7 @@ class Load:
 
 
             self.ID = len(Load.PlaneLoad_Define.data) + 1
+            self.SEQ = self.ID
 
 
             self.LOAD_TYPE = load_type
@@ -1350,7 +1361,9 @@ class Load:
                 self.LOAD = point_load
 
             if _valid: Load.PlaneLoad_Define.data.append(self)
-            else: print(f"   ⚠️   Plane Load Define: {name} definition is invalid.")
+            else: 
+                if NX.SHOW_OUPTUT_IN_TERMINAL: 
+                    print(f"   ⚠️   Plane Load Define: {name} definition is invalid.")
 
 
         @classmethod
@@ -1363,7 +1376,7 @@ class Load:
                     "LTYPE": i.LOAD_TYPE,
                     "COPY_X": i.COPY_X,
                     "COPY_Y": i.COPY_Y,
-                    "SEQ": i.ID,
+                    "SEQ": i.SEQ,
                 }
                 
                 if i.LOAD_TYPE=='POINT':
@@ -1421,6 +1434,67 @@ class Load:
         def clear(cls):
             cls.data=[]
     
+        @classmethod
+        def sync(cls):
+            cls.clear()
+            a = cls.get()
+
+            if a != {'message': ''}:
+                for key in a['PNLD'].keys():
+                    data = a['PNLD'][key]
+
+                    _NAME = data["NAME"]
+                    _DESC = data["DESC"]
+                    _COPY_X = data["COPY_X"]
+                    _COPY_Y = data["COPY_Y"]
+                    _SEQ = data["SEQ"]
+
+                    if data["LTYPE"] == "POINT":
+                        # POINT LOAD
+                        _TYPE = "POINT"
+                        _pointLoads = []
+                        for load in data["POINTLOAD"]:
+                            _pointLoads.append((load["X"],load["Y"],load["F"]))
+
+                        pnld = Load.PlaneLoad_Define(_NAME,_TYPE,point_load=_pointLoads,copy_X=_COPY_X,copy_Y=_COPY_Y,desc=_DESC)
+
+                    elif data["LTYPE"] == "LINE":
+                        # POINT LOAD
+                        _TYPE = "LINE"
+                        _bUNIFORM = data["LINELOAD"]["bUNIFORM"]
+                        _PT1 = (data["LINELOAD"]["X"][0],data["LINELOAD"]["Y"][0],data["LINELOAD"]["F"][0])
+                        _PT2_LOAD = data["LINELOAD"]["F"][0] if _bUNIFORM else data["LINELOAD"]["F"][1]
+                        _PT2 = (data["LINELOAD"]["X"][1],data["LINELOAD"]["Y"][1],_PT2_LOAD)
+
+                        pnld = Load.PlaneLoad_Define(_NAME,_TYPE,line_load=[_PT1,_PT2],copy_X=_COPY_X,copy_Y=_COPY_Y,desc=_DESC)
+
+
+                    elif data["LTYPE"] == "AREA":
+                        # POINT LOAD
+                        _TYPE = "AREA"
+                        _bUNIFORM = data["AREALOAD"]["bUNIFORM"]
+                        _b3PT = data["AREALOAD"]["b3PNT"]
+
+                        _PT1 = (data["AREALOAD"]["X"][0],data["AREALOAD"]["Y"][0],data["AREALOAD"]["LOAD"][0])
+
+                        _PT2_LOAD = data["AREALOAD"]["LOAD"][0] if _bUNIFORM else data["AREALOAD"]["LOAD"][1]
+                        _PT3_LOAD = data["AREALOAD"]["LOAD"][0] if _bUNIFORM else data["AREALOAD"]["LOAD"][2]
+                        _PT4_LOAD = data["AREALOAD"]["LOAD"][0] if _bUNIFORM else data["AREALOAD"]["LOAD"][3]
+
+                        _PT2 = (data["AREALOAD"]["X"][1],data["AREALOAD"]["Y"][1],_PT2_LOAD)
+                        _PT3 = (data["AREALOAD"]["X"][2],data["AREALOAD"]["Y"][2],_PT3_LOAD)
+                        _PT4 = (data["AREALOAD"]["X"][3],data["AREALOAD"]["Y"][3],_PT4_LOAD)
+
+                        if _b3PT:
+                            pnld = Load.PlaneLoad_Define(_NAME,_TYPE,area_load=[_PT1,_PT2,_PT3],copy_X=_COPY_X,copy_Y=_COPY_Y,desc=_DESC)
+                        else:
+                            pnld = Load.PlaneLoad_Define(_NAME,_TYPE,area_load=[_PT1,_PT2,_PT3,_PT4],copy_X=_COPY_X,copy_Y=_COPY_Y,desc=_DESC)
+
+
+                    pnld.SEQ = _SEQ # MANUAL SEQ OVERRIDE
+                    pnld.ID = int(key) # MANUAL ID OVERRIDE
+
+
     class PlaneLoad_Assign:
         """
         Define Plane load to plates faces.
@@ -1432,7 +1506,7 @@ class Load:
             
             chk = 0
             for i in Load_Case.cases:
-                if load_case in i.NAME: chk = 1
+                if load_case == i.NAME: chk = 1
             if chk == 0: Load_Case("D", load_case)
             if load_group != "":
                 chk = 0
@@ -1497,6 +1571,30 @@ class Load:
         @classmethod
         def clear(cls):
             cls.data=[]
+
+        @classmethod
+        def sync(cls):
+            cls.data = []
+            a = cls.get()
+            if a != {'message': ''}:
+                for i in a['PNLA'].keys():
+                    data = a['PNLA'][i]
+                    LCNAME = data["LCNAME"]
+                    LOAD_GROUP = data.get("LOAD_GROUP","")
+                    PNLD_KEY = data["PNLD_KEY"]
+                    POINT_ORIGIN = data["POINT_ORIGIN"]
+                    AXIS_X = data["AXIS_X"]
+                    AXIS_Y = data["AXIS_Y"]
+                    TOL = data["TOL"]
+                    # SELECT_TYPE = data["SELECT_TYPE"]
+                    # LOAD_DIR = data["LOAD_DIR"]
+                    # PROJECT_TYPE = data["PROJECT_TYPE"]
+                    DESC = data["DESC"]
+                    # _LCNAME = data["LCNAME"]
+                    # _LCNAME = data["LCNAME"]
+
+
+                    Load.PlaneLoad_Assign(load_case=LCNAME,load_group=LOAD_GROUP,plane_load=PNLD_KEY,origin=POINT_ORIGIN,x_axis=AXIS_X,xy_plane=AXIS_Y,tolerance=TOL,loading_dir='Normal',elmList='onLoadingPlane',desc=DESC,id=int(i))
 
 
 
@@ -1580,7 +1678,7 @@ class Load:
             elements = [element] if isinstance(element, (int, str)) else list(element)
 
             if not elements:
-                print("No elements provided.")
+                if NX.SHOW_OUPTUT_IN_TERMINAL: print("No elements provided.")
                 return
 
             nodes_data = Node.json().get('Assign', {})
@@ -1599,10 +1697,10 @@ class Load:
                     nodes = elems_data[elem_id_int].get('NODE', [])
                     selected_nodes.update(nodes)
                 else:
-                    print(f"Warning: Element {elem_id} not found in model.")
+                    if NX.SHOW_OUPTUT_IN_TERMINAL: print(f"Warning: Element {elem_id} not found in model.")
 
             if not selected_nodes:
-                print("Error: Could not find coordinate data for the provided elements.")
+                if NX.SHOW_OUPTUT_IN_TERMINAL: print("Error: Could not find coordinate data for the provided elements.")
                 return
 
             global_top_coord = None
@@ -1614,7 +1712,7 @@ class Load:
                 if ref_node_int in nodes_data:
                     global_top_coord = nodes_data[ref_node_int].get(axis_key, 0.0)
                 else:
-                    print(f"Error: Reference node {reference_node} not found.")
+                    if NX.SHOW_OUPTUT_IN_TERMINAL: print(f"Error: Reference node {reference_node} not found.")
                     return
             else:
                 # Automatically find highest/lowest point among all nodes of the selected elements
@@ -1624,7 +1722,7 @@ class Load:
                     if int(nid) in nodes_data
                 ]
                 if not coords:
-                    print("Error: Failed to retrieve coordinates for calculation.")
+                    if NX.SHOW_OUPTUT_IN_TERMINAL: print("Error: Failed to retrieve coordinates for calculation.")
                     return
                 global_top_coord = max(coords) if is_negative else min(coords)
 

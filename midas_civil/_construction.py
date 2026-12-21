@@ -2,6 +2,8 @@ from ._mapi import MidasAPI
 from typing import Literal, List, Optional, Union
 
 _CompSecType = Literal['GENERAL','USER','NORMAL']
+_mat_type = Literal["ELEM","MATL"]
+
 
 class _hStage:
     NAME,DURATION,SV_RESULT,SV_STEP,Load_IN,N_LOAD_INC,ADD_STEP,STEP_INDEX,ID,NO = (0,0,0,0,0,0,0,0,0,0)
@@ -10,11 +12,11 @@ class CS:
 
     @staticmethod
     def create():
-        if CS.STAGE.stages!=[]: CS.STAGE.create()
-        if CS.CompSec.compsecs!=[] : CS.CompSec.create()
-        if CS.TimeLoad.timeloads!=[] : CS.TimeLoad.create()
-        if CS.CreepCoeff.creepcoeffs!=[] : CS.CreepCoeff.create()
-        if CS.Camber.cambers!=[] : CS.Camber.create()
+        if CS.STAGE.stages: CS.STAGE.create()
+        if CS.CompSec.compsecs : CS.CompSec.create()
+        if CS.TimeLoad.timeloads : CS.TimeLoad.create()
+        if CS.CreepCoeff.creepcoeffs : CS.CreepCoeff.create()
+        if CS.Camber.cambers : CS.Camber.create()
     
     @staticmethod
     def clear():
@@ -23,6 +25,22 @@ class CS:
         CS.TimeLoad.clear()
         CS.CreepCoeff.clear()
         CS.Camber.clear()
+    
+    @staticmethod
+    def delete():
+        CS.STAGE.delete()
+        CS.CompSec.delete()
+        CS.TimeLoad.delete()
+        CS.CreepCoeff.delete()
+        CS.Camber.delete()
+    
+    @staticmethod
+    def sync():
+        CS.STAGE.sync()
+        CS.CompSec.sync()
+        CS.TimeLoad.sync()
+        CS.CreepCoeff.sync()
+        CS.Camber.sync()
 
     class STAGE:
         stages:list[_hStage] = []
@@ -459,7 +477,7 @@ class CS:
         
         @classmethod
         def delete(cls):
-            """Deletes all construction stages from the database and CIVIL NX"""
+            """Deletes all construction stages from the database and MIDAS CIVIL NX"""
             cls.clear()
             return MidasAPI("DELETE", "/db/stag")
         @classmethod
@@ -478,7 +496,7 @@ class CS:
         def __init__(self, 
                     activation_stage: str,
                     section_id: int,
-                    comp_type: _CompSecType = "GENERAL",
+                    comp_type: _CompSecType = "NORMAL",
                     tapered_type: bool = False,
                     partinfo: list = None,
                     id: int = None):
@@ -486,7 +504,7 @@ class CS:
             Parameters:
                 activation_stage: Active Stage name (required)
                 section_id: Section ID (required)
-                comp_type: Composite Type - "GENERAL" or "USER" or "NORMAL" (default "GENERAL")
+                comp_type: Composite Type - "GENERAL" or "USER" or "NORMAL" (default "NORMAL")
                 tapered_type: Tapered Type - True or False (default False)
                 partinfo: List of part information lists (required)
                 id: The composite section ID (optional)
@@ -716,7 +734,11 @@ class CS:
             """Deletes all composite sections from the database and resets the class"""
             cls.compsecs = []
 
+        
 
+        # @staticmethod
+        # def PartInfo(part_id,material_type:_mat_type="ELEM",material_id=None,composite_stage="",age=0,h=0,vs=0,M=0,area=1,asy=1,asz=1,ixx=1,iyy=1,izz=1,w_area=1,iw=1):
+        #     return [part_id,material_type,material_id,composite_stage,age,h,vs,M,area,asy,asz,ixx,iyy,izz,w_area,iw]
 #-----------------------------------------------------------------------------------------------------------------------------------
 
     class TimeLoad:
@@ -782,17 +804,17 @@ class CS:
         
         @classmethod
         def create(cls):
-            """Creates time loads in the CIVIL NX"""
+            """Creates time loads in the MIDAS CIVIL NX"""
             return MidasAPI("PUT", "/db/tmld", cls.json())
         
         @classmethod
         def get(cls):
-            """Gets time loads data from the CIVIL NX"""
+            """Gets time loads data from the MIDAS CIVIL NX"""
             return MidasAPI("GET", "/db/tmld")
         
         @classmethod
         def sync(cls):
-            """Updates the TimeLoad class with data from the CIVIL NX"""
+            """Updates the TimeLoad class with data from the MIDAS CIVIL NX"""
             cls.timeloads = []
             response = cls.get()
             
@@ -824,7 +846,7 @@ class CS:
         
         @classmethod
         def delete(cls):
-            """Deletes all time loads from the CIVIL NX and python class"""
+            """Deletes all time loads from the MIDAS CIVIL NX and python class"""
             cls.clear()
             return MidasAPI("DELETE", "/db/tmld")
         
