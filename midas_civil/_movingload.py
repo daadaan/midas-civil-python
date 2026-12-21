@@ -1,4 +1,5 @@
 from ._mapi import MidasAPI
+from typing import Literal
 
 # ----------------------------------------------------------------------------------------------------------------
 
@@ -8,10 +9,18 @@ def _El_list(Start_id: int, End_id: int) -> list:
 
 # --------------------------------------------------------------------------------------------------------------------------
 
+_mvcode = Literal["KSCE-LSD15", "KOREA", "AASHTO STANDARD", "AASHTO LRFD", "AASHTO LRFD(PENDOT)", "CHINA", "INDIA", "TAIWAN", "CANADA", "BS", "EUROCODE", "AUSTRALIA", "POLAND", "RUSSIA", "SOUTH AFRICA"]
+
+_in_veh_type = Literal["Class A", "Class B", "Class 70R", "Class 40R", "Class AA","Footway","BG-1676", "MG-1000", "NG-762", "HML", "FTB","Fatigue"]
+_in_veh_std = Literal['IRC','IRS']
+
 class MovingLoad:
 
     @classmethod
     def create(cls):
+        if cls.Code.NAME:
+            cls.Code.create()
+
         if cls.LineLane.lanes:
             cls.LineLane.create()
         
@@ -46,9 +55,9 @@ class MovingLoad:
 
     
     class Code:
-        name = None
+        NAME = None
         
-        def __init__(self, code_name: str):
+        def __init__(self, code_name:_mvcode):
             """
             code_name (str): The name of the moving load code to be used.
             
@@ -75,17 +84,36 @@ class MovingLoad:
                     }
                 }
             }
-            MovingLoad.Code.name = code_name
-            MidasAPI("PUT", "/db/mvcd", json_data)
+            MovingLoad.Code.NAME = code_name
+            MidasAPI("PUT", "/db/MVCD", json_data)
 
         @classmethod
         def get(cls):
-            """Gets the currently set moving load code from the Midas model."""
-            return MidasAPI("GET", "/db/mvcd")
+            """Gets the currently set moving load code from the MIDAS CIVIL NX model."""
+            return MidasAPI("GET", "/db/MVCD")
         
         @classmethod
         def delete(cls):
-            return MidasAPI("DELETE", "/db/mvcd")
+            return MidasAPI("DELETE", "/db/MVCD")
+        
+        @classmethod
+        def create(cls):
+            json_data = {
+                            "Assign": {
+                                "1": {
+                                    "CODE": MovingLoad.Code.NAME
+                                }
+                            }
+                        }
+            MidasAPI("PUT", "/db/MVCD", json_data)
+        
+        @classmethod
+        def sync(cls):
+            currentCodeJS =  cls.get()
+            if 'MVCD' in currentCodeJS:
+                mvCode = currentCodeJS['MVCD']['1']['CODE']
+                MovingLoad.Code.NAME = mvCode
+
 
     class LineLane:
         
@@ -142,12 +170,15 @@ class MovingLoad:
                 self.Skew_end = Skew_end
                 
                 # Ensure the correct moving load code is active in the model
-                if MovingLoad.Code.name == code:
+                if MovingLoad.Code.NAME == code:
                     # Avoid duplicating lanes if syncing
                     if not any(lane.id == self.id for lane in MovingLoad.LineLane.lanes):
                         MovingLoad.LineLane.lanes.append(self)
                 else:
-                    print(f"  ⚠️   Moving Load code is different than Lane code or not defined. Line Lane '{Lane_name}' will not be created.\n        Kindly use MovingLoad.Code('{code}')")
+                    # print(f"  ⚠️   Moving Load code is different than Lane code or not defined. Line Lane '{Lane_name}' will not be created.\n        Kindly use MovingLoad.Code('{code}')")
+                    MovingLoad.Code(code)
+                    if not any(lane.id == self.id for lane in MovingLoad.LineLane.lanes):
+                        MovingLoad.LineLane.lanes.append(self)
 
             # Definition of country-specific subclasses
             class India:
@@ -378,7 +409,7 @@ class MovingLoad:
             
             @classmethod
             def create(cls):
-                """Sends all defined traffic lane data to the Midas Civil API """
+                """Sends all defined traffic lane data to the MIDAS CIVIL NX API """
                 if not cls.lanes:
                     print("No lanes to create.")
                     return
@@ -396,19 +427,19 @@ class MovingLoad:
                 # Create JSON and send data for each group
                 if lanes_by_code["INDIA"]:
                     india_data = cls.json(lanes_by_code["INDIA"])
-                    MidasAPI("PUT", "/db/llanid", india_data)
+                    MidasAPI("PUT", "/db/LLANID", india_data)
                 
                 if lanes_by_code["CHINA"]:
                     china_data = cls.json(lanes_by_code["CHINA"])
-                    MidasAPI("PUT", "/db/llanch", china_data)
+                    MidasAPI("PUT", "/db/LLANCH", china_data)
                 
                 if lanes_by_code["OTHER"]:
                     other_data = cls.json(lanes_by_code["OTHER"])
-                    MidasAPI("PUT", "/db/llan", other_data)
+                    MidasAPI("PUT", "/db/LLAN", other_data)
 
             @classmethod
             def get(cls):
-                """Retrieves lane data from the Midas model based on the current active code.
+                """Retrieves lane data from the MIDAS CIVIL NX model based on the current active code.
                 Returns pure JSON output like {"LLAN": {...}} or {"LLANID": {...}} or {"LLANCH": {...}}"""
                 
                 # First get the current active code
@@ -436,15 +467,15 @@ class MovingLoad:
                 
                 # Based on the code, use the appropriate endpoint
                 if current_code == "INDIA":
-                    return MidasAPI("GET", "/db/llanid")
+                    return MidasAPI("GET", "/db/LLANID")
                 elif current_code == "CHINA":
-                    return MidasAPI("GET", "/db/llanch")
+                    return MidasAPI("GET", "/db/LLANCH")
                 else:
-                    return MidasAPI("GET", "/db/llan")
+                    return MidasAPI("GET", "/db/LLAN")
 
             @classmethod
             def delete(cls):
-                """Deletes all traffic lanes from the Midas model using simple deletion."""
+                """Deletes all traffic lanes from the MIDAS CIVIL NX model using simple deletion."""
                 
                 # Get the current active code to determine endpoint
                 try:
@@ -498,6 +529,7 @@ class MovingLoad:
                 
                 # Simple deletion
                 MidasAPI("DELETE", endpoint, {"Remove": lane_ids})
+                cls.clear()
                 
             @classmethod
             def clear(cls):
@@ -506,7 +538,7 @@ class MovingLoad:
             @classmethod
             def sync(cls):
                 """
-                Synchronizes the lane data from the Midas model 
+                Synchronizes the lane data from the MIDAS CIVIL NX model 
                 """
                 # Clear existing lanes
                 cls.lanes = []
@@ -808,8 +840,8 @@ class MovingLoad:
             """
             def __init__(self,
                          name: str,
-                         standard_code: str,
-                         vehicle_type: str,
+                         standard_code: _in_veh_std,
+                         vehicle_type: _in_veh_type,
                          vehicle_name: int = None,
                          id: int = None):
                 """
@@ -916,13 +948,13 @@ class MovingLoad:
 
         @classmethod
         def create(cls):
-            """Sends all defined vehicle data to the Midas Civil"""
+            """Sends all defined vehicle data to the MIDAS CIVIL NX"""
             if not cls.vehicles: 
                 print("No vehicles defined to create.")
                 return
             
             json_data = cls.json(cls.vehicles)
-            MidasAPI("PUT", "/db/mvhl", json_data)
+            MidasAPI("PUT", "/db/MVHL", json_data)
 
 
         @classmethod
@@ -983,7 +1015,7 @@ class MovingLoad:
         @classmethod
         def sync(cls):
             """
-            Synchronizes the vehicle data from the Midas model 
+            Synchronizes the vehicle data from the MIDAS CIVIL NX model 
             """
             cls.vehicles = []  # Clear the local list before syncing
             response = cls.get()
@@ -1082,15 +1114,15 @@ class MovingLoad:
 
         @classmethod
         def get(cls):
-            """Gets all vehicle load definitions from the Midas model."""
-            return MidasAPI("GET", "/db/mvhl")
+            """Gets all vehicle load definitions from the MIDAS CIVIL NX model."""
+            return MidasAPI("GET", "/db/MVHL")
         
 
         
         @classmethod
         def delete(cls):
-            """Deletes all vehicles from the Midas model."""
-            return MidasAPI("DELETE", "/db/mvhl")
+            """Deletes all vehicles from the MIDAS CIVIL NX model."""
+            return MidasAPI("DELETE", "/db/MVHL")
 
 
     class Case:
@@ -1115,9 +1147,8 @@ class MovingLoad:
             
             if india_cases: MidasAPI("PUT", "/db/MVLDid", cls.json(india_cases))
             if euro_cases: MidasAPI("PUT", "/db/MVLDeu", cls.json(euro_cases))
-            if general_cases: MidasAPI("PUT", "/db/mvld", cls.json(general_cases))
+            if general_cases: MidasAPI("PUT", "/db/MVLD", cls.json(general_cases))
             
-            cls.cases.clear()
 
         @classmethod
         def json(cls, case_list=None):
@@ -1129,7 +1160,7 @@ class MovingLoad:
         @classmethod
         def get(cls):
             all_cases_data = {}
-            endpoints = {"/db/MVLDid": "MVLDID", "/db/MVLDeu": "MVLDEU", "/db/mvld": "MVLD"}
+            endpoints = {"/db/MVLDid": "MVLDID", "/db/MVLDeu": "MVLDEU", "/db/MVLD": "MVLD"}
             for endpoint, response_key in endpoints.items():
                 api_data = MidasAPI("GET", endpoint)
                 if api_data and response_key in api_data:
@@ -1142,7 +1173,8 @@ class MovingLoad:
             if not all_cases_in_model: return
             if "MVLDID" in all_cases_in_model: MidasAPI("DELETE", "/db/MVLDid")
             if "MVLDEU" in all_cases_in_model: MidasAPI("DELETE", "/db/MVLDeu")
-            if "MVLD" in all_cases_in_model: MidasAPI("DELETE", "/db/mvld")
+            if "MVLD" in all_cases_in_model: MidasAPI("DELETE", "/db/MVLD")
+            cls.clear()
 
         @classmethod
         def clear(cls):
@@ -1200,14 +1232,14 @@ class MovingLoad:
                             opt_auto_ll=False, sub_load_items=sub_items
                         )
 
-            if "MVLDEU" in response:
+            elif "MVLDEU" in response:
                 for case_id, case_data in response["MVLDEU"].items():
                     name = case_data.pop("LCNAME")
                     load_model = case_data.pop("TYPE_LOADMODEL")
                     use_optimization = case_data.pop("OPT_AUTO_OPTIMIZE")
                     MovingLoad.Case.Eurocode(id=int(case_id), name=name, load_model=load_model, use_optimization=use_optimization, **case_data)
             
-            if "MVLD" in response:
+            elif "MVLD" in response:
                 for case_id, case_data in response["MVLD"].items():
                     name = case_data.pop("LCNAME", f"Case_{case_id}")
                     case_type = case_data.pop("TYPE", 0)

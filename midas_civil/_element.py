@@ -69,6 +69,7 @@ def _dividePoints(points,mSize):
 def _SInterp(angle,num_points):
     ''' Angle -> Input list | Num Points -> Output length'''
     from scipy.interpolate import interp1d , Akima1DInterpolator
+    num_points = max(1,num_points)
     angle = _convItem2List(angle)
     if len(angle) == 1 : 
         angle.append(angle[0])
@@ -261,7 +262,7 @@ def _pointOffset(pts,yEcc=0,zEcc=0,angle=0):
     return pt_new
 
 
-def _ADD(self):
+def _ADD_ELEM(self):
     """
     Adds an element to the main list. If the ID is 0, it auto-increments.
     If the ID already exists, it replaces the existing element.
@@ -270,26 +271,24 @@ def _ADD(self):
     # ------------  ID assignment -----------------------
     if NX.onlyNode == False :
         id = int(self.ID)
-        # if not Element.ids:
-        #     count = 1
-        # else:
-        #     count = max(Element.ids) + 1
 
         count = Element.maxID+1
         if id == 0:
             self.ID = count
             Element.elements.append(self)
-            Element.ids.append(int(self.ID))
+            Element.ids.add(int(self.ID))
             Element.maxID+= 1
         elif id in Element.ids:
-            self.ID = int(id)
-            print(f'⚠️  Element with ID {id} already exists! It will be replaced.')
-            index = Element.ids.index(id)
-            Element.elements[index] = self
+            Element._deleteElem(id)
+            if NX.SHOW_OUPTUT_IN_TERMINAL: print(f'⚠️  Element with ID {id} already exists! It will be overwritten.')
+            # index = Element.ids.index(id)
+            # Element.elements[index] = self
+            Element.elements.append(self)
+            Element.ids.add(id)
         else:
             self.ID = id
             Element.elements.append(self)
-            Element.ids.append(int(self.ID))
+            Element.ids.add(int(self.ID))
             if id > Element.maxID:
                 Element.maxID = id
         Element.__elemDIC__[str(self.ID)] = self
@@ -454,7 +453,7 @@ class Element():
     Plates, Tension/Compression-only elements, and Solids.
     """
     elements:list[_helperELEM] = []
-    ids:list[int] = []
+    ids:set[int] = set()
     maxID:int = 0
     __elemDIC__ = {}
     Grid ={}    # Node object in cube grid
@@ -465,7 +464,7 @@ class Element():
 
     @staticmethod
     def _deleteElem(eID):
-        if str(eID) in Element.__elemDIC__:
+        if int(eID) in Element.ids:
             eObj = elemByID(eID)
             cell_loc = _cell(eObj.CENTER)
             Element.elements.remove(eObj)
@@ -487,23 +486,24 @@ class Element():
     @classmethod
     def create(cls):
         if cls.elements:
-            __maxNos__ = 20_000  #20_000 elements can be sent in a single request
-            __numItem__ = len(cls.elements)
-            __nTime__ = int(__numItem__/__maxNos__)+1
+            MidasAPI("PUT", "/db/ELEM", Element.json())
+            # __maxNos__ = 20_000  #20_000 elements can be sent in a single request
+            # __numItem__ = len(cls.elements)
+            # __nTime__ = int(__numItem__/__maxNos__)+1
 
-            if __nTime__ == 1:
-                MidasAPI("PUT", "/db/ELEM", Element.json())
-            else:
-                __remainItem__ = __numItem__
-                for n in range(__nTime__):
-                    json = {"Assign":{}}
-                    __nElem_c__ = min(__maxNos__,__remainItem__)
-                    for q in range(__nElem_c__):
-                        elem=cls.elements[n*__maxNos__+q]
-                        js = _Obj2JS(elem)
-                        json["Assign"][elem.ID] = js
-                    MidasAPI("PUT","/db/ELEM",json)
-                    __remainItem__ -= __maxNos__
+            # if __nTime__ == 1:
+            #     MidasAPI("PUT", "/db/ELEM", Element.json())
+            # else:
+            #     __remainItem__ = __numItem__
+            #     for n in range(__nTime__):
+            #         json = {"Assign":{}}
+            #         __nElem_c__ = min(__maxNos__,__remainItem__)
+            #         for q in range(__nElem_c__):
+            #             elem=cls.elements[n*__maxNos__+q]
+            #             js = _Obj2JS(elem)
+            #             json["Assign"][elem.ID] = js
+            #         MidasAPI("PUT","/db/ELEM",json)
+            #         __remainItem__ -= __maxNos__
         
 
     @staticmethod
@@ -520,17 +520,27 @@ class Element():
             for elem_id, data in a['ELEM'].items():
                 _JS2Obj(elem_id, data)
 
+        NX._isSyncNodeElem = True
+
     @staticmethod
-    def delete():
-        MidasAPI("DELETE", "/db/ELEM")
-        Element.clear()
+    def delete(ids:list=None):
+        if ids is None:
+            MidasAPI("DELETE", "/db/ELEM")
+            Element.clear()
+        else:
+            nIDSSTR = [str(nID) for nID in ids]
+            de = [Element._deleteElem(nID) for nID in ids]
+            listofids = ",".join(nIDSSTR)
+            MidasAPI('DELETE',f'/db/ELEM/{listofids}')
+                    
     
     @staticmethod
     def clear():
         Element.elements = []
-        Element.ids = []
+        Element.ids = set()
         Element.__elemDIC__={}
         Element.maxID = 0
+        Element.Grid = {}
         # _curve.curves = []
         # _quadShape.shapes = []
 
@@ -582,7 +592,7 @@ class Element():
             self.CENTER = np.average([_n1.LOC,_n2.LOC,_n3.LOC,_n4.LOC],0)
                 
 
-            _ADD(self)
+            _ADD_ELEM(self)
 
 
     class Beam(_common):
@@ -653,7 +663,7 @@ class Element():
 
             Element.lastLoc = (_n2.X,_n2.Y,_n2.Z)
 
-            _ADD(self)
+            _ADD_ELEM(self)
 
         @staticmethod
         def SDL(s_loc:list,dir:list,l:float,n:int=1,mat:int=1,sect:int=1,angle:float=0, group:str = "" , id: int = None,bLocalAxis:bool=False): #CHANGE TO TUPLE
@@ -766,8 +776,10 @@ class Element():
                 i_loc = _interpolateAlignment(points_loc, n_div, deg, 0, includePoint, div_axis)
 
             num_points = len(i_loc)
-            angle_intrp_finalY = _SInterp(angle, num_points - 1)  # Beta Angle applied to Elements, so n-1
-
+            if num_points < 3:
+                angle_intrp_finalY = [np.array(angle)]
+            else:
+                angle_intrp_finalY = _SInterp(angle, num_points - 1)  # Beta Angle applied to Elements, so n-1
             for i in i_loc:
                 Enode = Node(i[0], i[1], i[2])
                 beam_nodes.append(Enode.ID)
@@ -842,7 +854,11 @@ class Element():
                 angle_intrp_Ecc = _SInterp(angle, num_points)
             else:
                 angle_intrp_Ecc = _matchArray(i_loc, [0])
-            angle_intrp_finalY = _SInterp(angle, num_points - 1)  # Beta Angle applied to Elements, so n-1
+
+            if num_points < 3:
+                angle_intrp_finalY = [np.array(angle)]
+            else:
+                angle_intrp_finalY = _SInterp(angle, num_points - 1)  # Beta Angle applied to Elements, so n-1
 
             yEcc_intrp = _SInterp(yEcc, num_points)
             zEcc_intrp = _SInterp(zEcc, num_points)
@@ -909,7 +925,7 @@ class Element():
             self.LOCALZ = np.round(_LOCALZ / np.linalg.norm(_LOCALZ),4)
 
             Element.lastLoc = (_n2.X,_n2.Y,_n2.Z)
-            _ADD(self)
+            _ADD_ELEM(self)
 
         @staticmethod
         def SDL(s_loc:list,dir:list,l:float,n:int=1,mat:int=1,sect:int=1,angle:float=0, group = "" , id: int = None):
@@ -1012,13 +1028,25 @@ class Element():
                 self.LOCALY = np.round(np.cross(self.LOCALZ , self.LOCALX),4)
 
             elif len(uniq_nodes)==4:
-                self.NODE = nodes
+                self.NODE = uniq_nodes
                 _n1 = nodeByID(uniq_nodes[0])
                 _n2 = nodeByID(uniq_nodes[1])
                 _n3 = nodeByID(uniq_nodes[2])
                 _n4 = nodeByID(uniq_nodes[3])
                 a1 , n1 = _triangleAREA(_n1,_n2,_n3)
                 a2 , n2 = _triangleAREA(_n3,_n4,_n1)
+
+                # Additional check if nodes are in correct order
+                if np.dot(n1, n2) < 0:
+                    # opposite direction , issue with node numbers
+                    _n1 = nodeByID(uniq_nodes[0])
+                    _n2 = nodeByID(uniq_nodes[1])
+                    _n3 = nodeByID(uniq_nodes[3])
+                    _n4 = nodeByID(uniq_nodes[2])
+                    a1 , n1 = _triangleAREA(_n1,_n2,_n3)
+                    a2 , n2 = _triangleAREA(_n3,_n4,_n1)
+                    self.NODE = [uniq_nodes[0],uniq_nodes[1],uniq_nodes[3],uniq_nodes[2]]
+
                 self.AREA = a1+a2
                 self.NORMAL = np.round((n1+n2)/np.linalg.norm((n1+n2+0.000001)),4)
                 self.CENTER = np.average([_n1.LOC,_n2.LOC,_n3.LOC,_n4.LOC],0)
@@ -1034,7 +1062,7 @@ class Element():
                 
 
 
-            _ADD(self)
+            _ADD_ELEM(self)
 
         @staticmethod
         def fromPoints(points: list, meshSize:float=1.0,meshType:_meshType='Tri', innerPoints:list=None,stype: int = 1, mat: int = 1, sect: int = 1, angle: float = 0, group = "" , id: int = None): #CHANGE TO TUPLE
@@ -1100,7 +1128,7 @@ class Element():
 
             plate_obj = []
             for i,elmNd in enumerate(elemNODE):
-                if id != None : id_new = id+i
+                if id is not None : id_new = id+i
                 plate_obj.append(Element.Plate([nID_list[int(x)-1] for x in elmNd],stype,mat,sect,angle,group,id_new))
 
             return plate_obj
@@ -1115,9 +1143,10 @@ class Element():
             id_new = None
             n_groups = len(strGroups)
             if n_groups < 2 :
-                print("⚠️ No. of structure groups in Plate.loftGroups in less than 2")
+                if NX.SHOW_OUPTUT_IN_TERMINAL: print("⚠️ No. of structure groups in Plate.loftGroups in less than 2")
                 return False
             plate_obj = []
+            k=0
             for ng in range(n_groups-1):
                 nID_A = nodesInGroup(strGroups[ng])   
                 nID_B = nodesInGroup(strGroups[ng+1])
@@ -1127,16 +1156,17 @@ class Element():
 
                 max_len = max(len(nID_A),len(nID_B))
                 if max_len < 2 :
-                    print("⚠️ No. of nodes in Plate.loftGroups in less than 2")
+                    if NX.SHOW_OUPTUT_IN_TERMINAL: print("⚠️ No. of nodes in Plate.loftGroups in less than 2")
                     return False
 
                 nID_A , nID_B = _longestList(nID_A , nID_B)
 
                 if nDiv == 1 :
                     for i in range(max_len-1):
-                        if id != None : id_new = id+i
+                        if id is not None : id_new = id+k
                         pt_array = [nID_A[i],nID_B[i],nID_B[i+1],nID_A[i+1]]
                         plate_obj.append(Element.Plate(pt_array,stype,mat,sect,angle,group,id_new))
+                        k+=1
                 if nDiv > 1 :
                     nID_dic = {}
                     for j in range(nDiv+1):
@@ -1150,14 +1180,13 @@ class Element():
 
                         for j in range(nDiv-1):
                             nID_dic[j+1].append(Node(int_points[j+1][0],int_points[j+1][1],int_points[j+1][2]).ID)
-                    j=0
+                    
                     for q in range(nDiv):
                         for i in range(max_len-1):
-                            if id != None : id_new = id+j
+                            if id is not None : id_new = id+k
                             pt_array = [nID_dic[q][i],nID_dic[q+1][i],nID_dic[q+1][i+1],nID_dic[q][i+1]]
-                            plate_obj.append(Element.Plate(pt_array,stype,mat,sect,angle,group,id))
-                            j+=1
-
+                            plate_obj.append(Element.Plate(pt_array,stype,mat,sect,angle,group,id_new))
+                            k+=1
             return plate_obj
         
         @staticmethod
@@ -1178,7 +1207,7 @@ class Element():
                 plate_obj = []
                 if nDiv == 1 :
                     for i in range(max_len-1):
-                        if id != None : id_new = id+i
+                        if id is not None : id_new = id+i
                         pt_array = [nID_A[i],nID_B[i],nID_B[i+1],nID_A[i+1]]
                         plate_obj.append(Element.Plate(pt_array,stype,mat,sect,angle,group,id_new))
                 if nDiv > 1 :
@@ -1197,7 +1226,7 @@ class Element():
                     j=0
                     for q in range(nDiv):
                         for i in range(max_len-1):
-                            if id != None : id_new = id+j
+                            if id is not None : id_new = id+j
                             pt_array = [nID_dic[q][i],nID_dic[q+1][i],nID_dic[q+1][i+1],nID_dic[q][i+1]]
                             plate_obj.append(Element.Plate(pt_array,stype,mat,sect,angle,group,id_new))
                             j+=1
@@ -1255,7 +1284,7 @@ class Element():
                 plate_obj = []
                 if nDiv == 1 :
                     for i in range(max_len-1):
-                        if id != None : id_new = id+i
+                        if id is not None : id_new = id+i
                         pt_array = [nID_A[i],nID_B[i],nID_B[i+1],nID_A[i+1]]
                         plate_obj.append(Element.Plate(pt_array,stype,mat,sect,angle,group,id_new))
                 if nDiv > 1 :
@@ -1274,7 +1303,7 @@ class Element():
                     j=0
                     for q in range(nDiv):
                         for i in range(max_len-1):
-                            if id != None : id_new = id+j
+                            if id is not None : id_new = id+j
                             pt_array = [nID_dic[q][i],nID_dic[q+1][i],nID_dic[q+1][i+1],nID_dic[q][i+1]]
                             plate_obj.append(Element.Plate(pt_array,stype,mat,sect,angle,group,id_new))
                             j+=1
@@ -1298,14 +1327,19 @@ class Element():
                         nID_B.append(Node(f_pt[i][0],f_pt[i][1],f_pt[i][2]).ID)
 
                     finalPlateObj+=_createPlateExtrude(nID_A,nID_B,nDiv,id)
-                    if id!=None: id+=nDiv
+                    if id is not None: id+=nDiv
 
             if bDeleteLine:
-                for eID in elmIDs:
-                    Element._deleteElem(eID)
-                # return finalPlateObj
+                # for eID in elmIDs:
+                #     Element._deleteElem(eID)        # FROM LIBRARY
+                nIDSSTR = [str(eID) for eID in elmIDs]
+                de = [Element._deleteElem(eID) for eID in elmIDs]
+                listofids = ",".join(nIDSSTR)
+                if NX._isSyncNodeElem:                          # Only delete if data is synced
+                    MidasAPI('DELETE',f'/db/ELEM/{listofids}')
+                                    
 
-
+            return finalPlateObj
             
 
 
@@ -1419,7 +1453,7 @@ class Element():
                 self.NON_LEN = non_len
             if tens is not None:
                 self.TENS = tens
-        _ADD(self)
+        _ADD_ELEM(self)
 
     class Compression(_common):
         def __init__(self, i: int, j: int, stype: int, mat: int = 1, sect: int = 1, angle: float = 0, group = "" , id: int = None, tens: float = None, t_limit: float = None, non_len: float = None):
@@ -1487,7 +1521,7 @@ class Element():
             elif stype == 2:  # Gap specific
                 if non_len is not None:
                     self.NON_LEN = non_len
-            _ADD(self)
+            _ADD_ELEM(self)
 
     class Solid(_common):
         def __init__(self, nodes: list, mat: int = 1, group = "" , id: int = None):
@@ -1554,13 +1588,13 @@ class Element():
             
 
             self._GROUP = group
-            _ADD(self)
+            _ADD_ELEM(self)
 
         @staticmethod
         def extrudeFromPlates(elmIDs,dir=[0,0,1],nDiv = 1, mat=1, group="", id=None, bDeletePlate=False):
             extrusion = [dir[0]/nDiv , dir[1]/nDiv , dir[2]/nDiv]
             id_new = None
-            if id!=None: id_new = id-1
+            if id is not None: id_new = id-1
 
             plateElmIDs= [id for id in elmIDs if elemByID(id).TYPE in ['PLATE','WALL']]
             nPlates = len(plateElmIDs)
@@ -1572,7 +1606,7 @@ class Element():
                 nID_A = eObj.NODE
 
                 for q in range(nDiv):
-                    if id != None : id_new = id_new+1
+                    if id is not None : id_new = id_new+1
                     nLOC_A = [nodeByID(pt).LOC for pt in nID_A]
 
                     nLOC_B = np.add(nLOC_A,extrusion)
@@ -1584,8 +1618,12 @@ class Element():
                     nID_A = nID_B
             
             if bDeletePlate:
-                for eID in plateElmIDs:
-                    Element._deleteElem(eID)
+                nIDSSTR = [str(eID) for eID in plateElmIDs]
+                de = [Element._deleteElem(eID) for eID in plateElmIDs]
+                listofids = ",".join(nIDSSTR)
+                if NX._isSyncNodeElem:                          # Only delete if data is synced
+                    MidasAPI('DELETE',f'/db/ELEM/{listofids}')
+                                    
 
         @staticmethod
         def fromPoints(facePts:list,meshSize:float=None,mat:int=1,group='',id:int=None):
@@ -1647,7 +1685,7 @@ class Element():
 
             solid_obj = []
             for i,elmNd in enumerate(elemNODE):
-                if id!=None: id_new=id+i
+                if id is not None: id_new=id+i
                 solid_obj.append(Element.Solid([nID_list[int(x)-1] for x in elmNd],mat,group,id_new))
 
             
@@ -1675,7 +1713,7 @@ class Element():
 
             solid_obj = []
             for i,elmNd in enumerate(elemNODE):
-                if id!=None: id_new=id+i
+                if id is not None: id_new=id+i
                 solid_obj.append(Element.Solid([nID_list[int(x)-1] for x in elmNd],mat,group,id_new))
 
             return solid_obj
@@ -1848,56 +1886,215 @@ class Element():
             """
             Sends all StiffnessScaleFactor data to the API
             """
-            MidasAPI("PUT", "/db/essf", cls.json())
+            MidasAPI("PUT", "/db/ESSF", cls.json())
         
         @classmethod
         def get(cls):
             """
             Retrieves StiffnessScaleFactor data from the API
             """
-            return MidasAPI("GET", "/db/essf")
+            return MidasAPI("GET", "/db/ESSF")
+
+        @classmethod
+        def clear(cls):
+            '''Clears all Stiffness scale data from Python'''
+            cls.data = []
+
+        @classmethod
+        def sync(cls):
+            """
+            Updates the StiffnessScaleFactor class with data from the API
+            """
+            cls.clear()
+            response = cls.get()
+            
+            if response != {'message': ''}:
+                # Find all elements with the same scale factor ID
+                element_ids = []
+                for eid, edata in response.get("ESSF", {}).items():
+                    for eitem in edata.get("ITEMS", []):                
+                        # Create StiffnessScaleFactor object
+                        Element.StiffnessScaleFactor(
+                            element_id=eid,
+                            area_sf=eitem.get("AREA_SF", 1.0),
+                            asy_sf=eitem.get("ASY_SF", 1.0),
+                            asz_sf=eitem.get("ASZ_SF", 1.0),
+                            ixx_sf=eitem.get("IXX_SF", 1.0),
+                            iyy_sf=eitem.get("IYY_SF", 1.0),
+                            izz_sf=eitem.get("IZZ_SF", 1.0),
+                            wgt_sf=eitem.get("WGT_SF", 1.0),
+                            group=eitem.get("GROUP_NAME", ""),
+                            id=eitem.get("ID", 1),
+                        )
+            
+        @classmethod
+        def delete(cls):
+            """
+            Deletes all stiffness scale factors from the database and resets the class.
+            """
+            cls.data = []
+            return MidasAPI("DELETE", "/db/ESSF")
+
+
+    class Wall_StiffnessScaleFactor:
+    
+        data = []
+        
+        def __init__(self, 
+                    element_id,
+                    shear_sf = 1,
+                    bending_sf = 1,
+                    axial_sf = None,
+                    torsion_outplane_sf = None,
+                    shear_outplane_sf = None,
+                    bending_outplane_sf = None,
+                    group: str = "",
+                    id: int = None):
+            """
+                element_id: Element ID(s) where scale factor is applied (can be int or list)
+                shear_sf: Inplane Shear scale factor
+                bending_sf: Inplane Bending and Axial scale factor
+                group: Group name (default "")
+                id: Scale factor ID (optional, auto-assigned if None)
+            
+            Examples:
+                StiffnessScaleFactor(908, area_sf=0.5, asy_sf=0.6, asz_sf=0.7, 
+                                ixx_sf=0.8, iyy_sf=0.8, izz_sf=0.9, wgt_sf=0.95)
+                
+            """
+            
+            # Check if group exists, create if not
+            if group != "":
+                chk = 0
+                a = [v['NAME'] for v in Group.Boundary.json()["Assign"].values()]
+                if group in a:
+                    chk = 1
+                if chk == 0:
+                    Group.Boundary(group)
+            
+            # Handle element_id as single int or list
+            if isinstance(element_id, (list, tuple)):
+                self.ELEMENT_IDS = list(element_id)
+            else:
+                self.ELEMENT_IDS = [element_id]
+            
+            self.SHEAR_SF = shear_sf
+            self.BENDING_SF = bending_sf
+
+            self.AXIAL_SF = axial_sf
+            self.OUT_TORSION_SF = torsion_outplane_sf
+            self.OUT_SHEAR_SF = shear_outplane_sf
+            self.OUT_BENDING_SF = bending_outplane_sf
+
+
+            self.GROUP_NAME = group
+            
+            # Auto-assign ID if not provided
+            if id is None:
+                self.ID = len(Element.Wall_StiffnessScaleFactor.data) + 1
+            else:
+                self.ID = id
+            
+            # Add to static list
+            Element.Wall_StiffnessScaleFactor.data.append(self)
+        
+        @classmethod
+        def json(cls):
+            """
+            Converts StiffnessScaleFactor data to JSON format
+            """
+            json_data = {"Assign": {}}
+            
+            for scale_factor in cls.data:
+                # Create scale factor item
+
+                if scale_factor.OUT_TORSION_SF is None or scale_factor.OUT_SHEAR_SF is None or scale_factor.OUT_BENDING_SF is None:
+                    # Data incomplete
+                    scale_factor_item = {
+                        "ID": scale_factor.ID,
+                        "SHEAR": scale_factor.SHEAR_SF,
+                        "BENDING": scale_factor.BENDING_SF,
+                        "GROUP_NAME": scale_factor.GROUP_NAME
+                    }
+                else:
+                    scale_factor_item = {
+                        "ID": scale_factor.ID,
+                        "SHEAR": scale_factor.SHEAR_SF,
+                        "BENDING": scale_factor.BENDING_SF,
+                        "AXIAL": scale_factor.AXIAL_SF,
+                        "OUT_TORSION": scale_factor.OUT_TORSION_SF,
+                        "OUT_SHEAR": scale_factor.OUT_SHEAR_SF,
+                        "OUT_BENDING": scale_factor.OUT_BENDING_SF,
+                        "GROUP_NAME": scale_factor.GROUP_NAME
+                    }
+
+                
+                # Assign to each element ID
+                for element_id in scale_factor.ELEMENT_IDS:
+                    if str(element_id) not in json_data["Assign"]:
+                        json_data["Assign"][str(element_id)] = {"ITEMS": []}
+                    
+                    json_data["Assign"][str(element_id)]["ITEMS"].append(scale_factor_item)
+            
+            return json_data
+        
+        @classmethod
+        def clear(cls):
+            """
+            Clear all StiffnessScaleFactor data
+            """
+            cls.data = []
+        
+        @classmethod
+        def create(cls):
+            """
+            Sends all StiffnessScaleFactor data to the API
+            """
+            MidasAPI("PUT", "/db/WSSF", cls.json())
+        
+        @classmethod
+        def get(cls):
+            """
+            Retrieves StiffnessScaleFactor data from the API
+            """
+            return MidasAPI("GET", "/db/WSSF")
         
         @classmethod
         def sync(cls):
             """
             Updates the StiffnessScaleFactor class with data from the API
             """
-            cls.data = []
-            response = cls.get()
+            cls.clear()
+            a = cls.get()
+
+            if a != {'message': ''}:
+                for i in a['WSSF'].keys():
+                    for j in range(len(a['WSSF'][i]['ITEMS'])):
+
+                        if 'OUT_TORSION' in a['WSSF'][i]['ITEMS'][j]:
+                            # print("CRB PLATE")
+                            Element.Wall_StiffnessScaleFactor(int(i),
+                                                            a['WSSF'][i]['ITEMS'][j]['SHEAR'],
+                                                            a['WSSF'][i]['ITEMS'][j]['BENDING'],
+                                                            a['WSSF'][i]['ITEMS'][j]['AXIAL'],
+                                                            a['WSSF'][i]['ITEMS'][j]['OUT_TORSION'],
+                                                            a['WSSF'][i]['ITEMS'][j]['OUT_SHEAR'],
+                                                            a['WSSF'][i]['ITEMS'][j]['OUT_BENDING'],
+                                                            a['WSSF'][i]['ITEMS'][j]['GROUP_NAME'],
+                                                            a['WSSF'][i]['ITEMS'][j]['ID'])
+                        else:
+                            # print("NORMAL PLATE")
+                            Element.Wall_StiffnessScaleFactor(int(i),
+                                                            a['WSSF'][i]['ITEMS'][j]['SHEAR'],
+                                                            a['WSSF'][i]['ITEMS'][j]['BENDING'],
+                                                            None,
+                                                            None,
+                                                            None,
+                                                            None,
+                                                            a['WSSF'][i]['ITEMS'][j]['GROUP_NAME'],
+                                                            a['WSSF'][i]['ITEMS'][j]['ID'])
             
-            if response != {'message': ''}:
-                processed_ids = set()  # To avoid duplicate processing
-                
-                for element_data in response.get("ESSF", {}).items():
-                    for item in element_data.get("ITEMS", []):
-                        scale_factor_id = item.get("ID", 1)
                         
-                        # Skip if already processed (for multi-element scale factors)
-                        if scale_factor_id in processed_ids:
-                            continue
-                        
-                        # Find all elements with the same scale factor ID
-                        element_ids = []
-                        for eid, edata in response.get("ESSF", {}).items():
-                            for eitem in edata.get("ITEMS", []):
-                                if eitem.get("ID") == scale_factor_id:
-                                    element_ids.append(int(eid))
-                        
-                        # Create StiffnessScaleFactor object
-                        Element.StiffnessScaleFactor(
-                            element_id=element_ids if len(element_ids) > 1 else element_ids[0],
-                            area_sf=item.get("AREA_SF", 1.0),
-                            asy_sf=item.get("ASY_SF", 1.0),
-                            asz_sf=item.get("ASZ_SF", 1.0),
-                            ixx_sf=item.get("IXX_SF", 1.0),
-                            iyy_sf=item.get("IYY_SF", 1.0),
-                            izz_sf=item.get("IZZ_SF", 1.0),
-                            wgt_sf=item.get("WGT_SF", 1.0),
-                            group=item.get("GROUP_NAME", ""),
-                            id=scale_factor_id
-                        )
-                        
-                        processed_ids.add(scale_factor_id)
         
         @classmethod
         def delete(cls):
@@ -1905,7 +2102,7 @@ class Element():
             Deletes all stiffness scale factors from the database and resets the class.
             """
             cls.data = []
-            return MidasAPI("DELETE", "/db/essf")
+            return MidasAPI("DELETE", "/db/WSSF")
 
 
 
@@ -1926,7 +2123,7 @@ def elemByID(elemID:int) -> _helperELEM:
     try:
         return (Element.__elemDIC__[str(elemID)])
     except:
-        print(Fore.RED +f'There is no element with ID {elemID}'+Style.RESET_ALL)
+        if NX.SHOW_OUPTUT_IN_TERMINAL: print(Fore.RED +f'There is no element with ID {elemID}'+Style.RESET_ALL)
         return None
     
 def elemsInGroup(groupName:str,unique:bool=True,reverse:bool=False,output:Literal['ID','ELEM']='ID',order:_order=None) -> list[_helperELEM]:
@@ -1941,7 +2138,7 @@ def elemsInGroup(groupName:str,unique:bool=True,reverse:bool=False,output:Litera
                     eIDlist = i.ELIST
                     elist.append(eIDlist)
         if chk:
-            print(f'⚠️   "{gName}" - Structure group not found !')
+            if NX.SHOW_OUPTUT_IN_TERMINAL: print(f'⚠️   "{gName}" - Structure group not found !')
     if unique:
         finalElistID = list(dict.fromkeys(sFlatten(elist)))
     else:

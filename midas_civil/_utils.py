@@ -2,6 +2,7 @@
 # from ._mapi import *
 from __future__ import annotations
 from math import hypot,sqrt
+import numbers
 import numpy as np
 from typing import Literal
 from ._mapi import NX,MidasAPI
@@ -45,10 +46,14 @@ def sFlatten(list_of_list):
 #     """Return ID of Node and Element"""
 #     return [beam.ID for beam in sFlatten(element_list)]
 
+def _mapNested(obj, fn):
+    '''Applies fn to every item of a (nested) list and returns NEW lists (the input is not modified)'''
+    if isinstance(obj, list):
+        return [_mapNested(o, fn) for o in obj]
+    return fn(obj)
+
 def getID(*objects):
-    objects = list(objects)
-    _getID2(objects)
-    return objects
+    return [_mapNested(o, lambda x: x.ID) for o in objects]
 
 def _getID2(objects):
     for i in range(len(objects)):
@@ -58,9 +63,8 @@ def _getID2(objects):
             objects[i] = objects[i].ID
 
 def getLOC(objects):
-    ''' Get location for multiple node objects'''
-    _getLOC2(objects)
-    return objects
+    ''' Get location for multiple node objects (the input list is not modified)'''
+    return _mapNested(objects, lambda x: x.LOC)
 
 def _getLOC2(objects):
     for i in range(len(objects)):
@@ -70,9 +74,7 @@ def _getLOC2(objects):
             objects[i] = objects[i].LOC
 
 def getNodeID(*objects):
-    objects = list(objects)
-    _getNodeID2(objects)
-    return objects
+    return [_mapNested(o, lambda x: x.NODE) for o in objects]
 
 def _getNodeID2(objects):
     for i in range(len(objects)):
@@ -106,11 +108,19 @@ def _convItem2List(item):
         return item
     return [item]
 
+def _isInt(item) -> bool:
+    '''True for python and numpy integers (not bool)'''
+    return isinstance(item, numbers.Integral) and not isinstance(item, bool)
+
+def _isIntList(item) -> bool:
+    '''True for list / tuple / set / numpy array of IDs'''
+    return isinstance(item, (list, tuple, set, np.ndarray))
+
 def _matchArray(A,B):
-    '''Matches B to length of A   
+    '''Matches B to length of A
     Return B'''
-    A = _convItem2List(A)
-    B = _convItem2List(B)
+    A = list(_convItem2List(A))
+    B = list(_convItem2List(B))
     n = len(A)
     if len(B) >= n:
         return B[:n]
@@ -128,9 +138,34 @@ def _longestList(A,B):
     return (A + [A[-1]] * (nB - nA),B)
 
 
+def _calcRotationAngle(startDir:tuple,finalDir:tuple) -> float:
+    v1 = np.asarray(startDir)
+    v2 = np.asarray(finalDir)
+
+    angle = np.arctan2(
+        v1[0] * v2[1] - v1[1] * v2[0],  # cross product (z-component)
+        np.dot(v1, v2)                  # dot product
+    )
+    deg_angle = np.degrees(angle)
+    return deg_angle
+
+def _calcProjVector(vector1 , pv1 , pv2):
+    vec1 = np.array(vector1)
+    v1   = np.array(pv1)
+    v2   = np.array(pv2)
+
+    # Normal to the plane
+    n = np.cross(v1, v2)
+    n = n / np.linalg.norm(n)
+
+    # Project vec1 onto the plane
+    proj = vec1 - np.dot(vec1, n) * n
+    return proj
+
 
 _alignType = Literal['cubic','akima','makima','pchip']
 _interpXZ = Literal['linear','quadratic','cubic']
+_localAxis= Literal['Local X','Local Y','Local Z']
 
 class utils:
     ''' Contains helper function and utilities'''
@@ -139,7 +174,7 @@ class utils:
         '''Defines alignment object passing through the points
         X -> monotonous increasing'''
         
-        def __init__(self,points,type: _alignType = 'cubic',xz_interp:_interpXZ = 'linear',yEcc=0):
+        def __init__(self,points,type: _alignType = 'cubic',xz_interp:_interpXZ = 'linear'):
             ''' 
             **POINTS** -> Points on the alignment [[x,y] , [x,y] , [x,y] ....]   
                           Points on the alignment [[x,y,z] , [x,y,z] , [x,y,z] ....]   
@@ -149,9 +184,9 @@ class utils:
                     linear , slinear , cubic
             '''
 
-            if yEcc!=0:
-                from ._element import _pointOffset
-                points = _pointOffset(points,yEcc,0,0)
+            # if yEcc!=0:
+            #     from ._element import _pointOffset
+            #     points = _pointOffset(points,yEcc,0,0)
 
 
             from scipy.interpolate import CubicSpline , Akima1DInterpolator , PchipInterpolator, interp1d
@@ -250,6 +285,33 @@ class utils:
             angle = np.atan(slope)
             return angle
 
+        def mesh(self,start_dist=0,end_dist=None,n_div=10,mat=1,sect=1,angle=0,group='',id=None,bLocalAxis: bool = False):
+            from ._element import Element
+            if end_dist is None: end_dist = self.TOTALLENGTH
+            dist_list = np.linspace(start_dist,end_dist,50)
+            pts_alignment = [self.getPoint(dist) for dist in dist_list]
+            beam_elems = Element.Beam.PLine2(pts_alignment,n_div,2,False,mat,sect,angle,group,id,bLocalAxis,'L',)
+            return beam_elems
+
+        def Offset(self,yEcc=0,zEcc=0,superElev=[0]):
+            '''Return a new Alignment'''
+            from ._element import _interpolateAlignment ,_SInterp,_pointOffset
+            n_points_align = len(self.PT_X)
+            points_loc = list(zip(self.X_FINE,self.Y_FINE,self.Z_FINE))
+            i_loc = _interpolateAlignment(points_loc, n_points_align, 2,)
+
+            num_points = len(i_loc)
+
+            angle_intrp_Ecc = _SInterp(superElev, num_points)
+
+            yEcc_intrp = _SInterp(yEcc, num_points)
+            zEcc_intrp = _SInterp(zEcc, num_points)
+
+            i_loc2 = _pointOffset(i_loc, yEcc_intrp, zEcc_intrp, angle_intrp_Ecc)
+
+            return utils.Alignment(i_loc2,'cubic','cubic')
+
+
 
         @staticmethod
         def transformPoint(point:tuple,initial_align:utils.Alignment,final_align:utils.Alignment) -> list :
@@ -298,7 +360,7 @@ class utils:
         @staticmethod
         def modifyNXModel(initial_align:utils.Alignment,final_align:utils.Alignment,bElement:bool=True,bUpdateModel=True,bSync=True):
             '''
-            Modifies CIVIL NX model as per new alignment.  
+            Modifies MIDAS CIVIL NX model as per new alignment.  
             Meant for **standalone** use  
             Use transformPoint in other cases
             
@@ -309,7 +371,7 @@ class utils:
             :param bElement: If beta angle of element should be modified
             :type bElement: bool
             '''
-            from ._node import Node,MidasAPI,nodeByID
+            from ._node import Node,nodeByID
             from ._element import Element
 
             if bSync:
@@ -429,7 +491,7 @@ class utils:
                 division based on meshSize(in meter) -> **nDiv = 0**   
         **bRigdLnk** - Whether to create Rigid links at the span ends  
         **meshSize** - Mesh size(in meter) of the plate elements   
-        **elemList** - Element list which are to be converted . If None is passed, element are taken from selected elements in CIVIL NX  
+        **elemList** - Element list which are to be converted . If None is passed, element are taken from selected elements in MIDAS CIVIL NX  
         **reverse** - Treats I, J end in opposite way , used for conversion of tapered sections   
 
         '''
@@ -442,7 +504,7 @@ class utils:
         
         """
         RC Grillage Utility wizard
-        Use Model.create() to create model in CIVIL NX
+        Use Model.create() to create model in MIDAS CIVIL NX
         
         Parameters
         ----------
@@ -503,7 +565,7 @@ class utils:
             if dia_depth == 0: dia_depth = girder_depth - slab_thk
             if dia_width == 0: dia_width = web_thk
             if dia_no <=1:
-                print("At least 2 diaphragms are required.  No. of diaphragm is changed to 2.")
+                if NX.SHOW_OUPTUT_IN_TERMINAL: print("At least 2 diaphragms are required.  No. of diaphragm is changed to 2.")
                 dia_no = 2
             if dia_no >= 2: 
                 overhang = max(overhang, dia_width/2)
@@ -631,3 +693,44 @@ class utils:
 
         return list(_softSelect_data.items())
 
+
+
+    @staticmethod
+    def CrossBeams(strGroups,mat=1,sect=1,angle=0,group=''):
+        from ._node import nodesInGroup
+        from ._element import Element
+
+        for i in range(len(strGroups)-1):
+            g1 = nodesInGroup(strGroups[i])
+            g2 = nodesInGroup(strGroups[i+1])
+
+            for j in range(len(g1)):
+                Element.Beam(g1[j],g2[j],mat,sect,angle,group)
+
+    @staticmethod
+    def AlignLocalAxis(elementID,elmAxis:_localAxis="Local X",finalDir=(1,0,0)):
+        from ._element import elemByID
+        deg_angle = 0
+
+        elm = elemByID(elementID)
+        lcX , lcY , lcZ = elm.LOCALX , elm.LOCALY , elm.LOCALZ
+
+        # START WITH PLATE
+        if elm.TYPE == 'PLATE' :
+            proj_Vec = _calcProjVector(finalDir,lcX,lcY)
+            # can only rotate x , y axis
+            if elmAxis == 'Local X':
+                deg_angle = _calcRotationAngle(lcX,proj_Vec)
+            elif elmAxis == 'Local Y':
+                deg_angle = _calcRotationAngle(lcY,proj_Vec)
+
+        elif elm.TYPE in ('BEAM','TRUSS','TENSTR','COMPTR') :
+            proj_Vec = _calcProjVector(finalDir,lcY,lcZ)
+            # can only rotate z , y axis
+            if elmAxis == 'Local Y':
+                deg_angle = _calcRotationAngle(lcY,proj_Vec)
+            elif elmAxis == 'Local Z':
+                deg_angle = _calcRotationAngle(lcZ,proj_Vec)
+
+
+        elm.ANGLE +=deg_angle

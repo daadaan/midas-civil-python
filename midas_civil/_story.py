@@ -66,17 +66,17 @@ class Story:
     
     @staticmethod
     def create():
-        """Creates Story in MIDAS Civil NX"""
+        """Creates Story in MIDAS CIVIL NX"""
         MidasAPI("PUT", "/db/STOR", Story.json())
     
     @staticmethod
     def get():
-        """Get the JSON from MIDAS Civil NX"""
+        """Get the JSON from MIDAS CIVIL NX"""
         return MidasAPI("GET", "/db/STOR")
     
     @staticmethod
     def delete():
-        """Delete from MIDAS Civil NX and Python"""
+        """Delete from MIDAS CIVIL NX and Python"""
         Story.clear()
         return MidasAPI("DELETE", "/db/STOR")
 
@@ -87,7 +87,7 @@ class Story:
 
     @staticmethod
     def sync():
-        """Retrieve all data from MIDAS Civil NX and rebuild the local database.
+        """Retrieve all data from MIDAS CIVIL NX and rebuild the local database.
 
         Clears the current database, fetches all nodes via ``GET /db/STOR``,
         and recreates the local database.
@@ -97,7 +97,7 @@ class Story:
         if a != {'message': ''}:
             if list(a['STOR'].keys()) != []:
                 for j in a['STOR'].keys():
-                    Story(a["STOR"][j]['STORY_LEVEL'],a["STOR"][j]['STORY_NAME'],int(j))
+                    Story(level=a["STOR"][j]['STORY_LEVEL'],name=a["STOR"][j]['STORY_NAME'],id=int(j))
 
     @staticmethod
     def autoGenerate():
@@ -109,7 +109,7 @@ class Story:
         for nd in Node.nodes:
             floorKeys[int(nd.Z*100)]=None
 
-        floor_levels = [float(key)/100 for key in floorKeys.keys()]
+        floor_levels = sorted([float(key)/100 for key in floorKeys.keys()])
 
         nFloorLevels = len(floor_levels)
         for i in range(nFloorLevels):
@@ -118,10 +118,10 @@ class Story:
 
             lvl_Nodes = Model.Select.Plane_XY((0,0,level),'NODE')
 
-            min_x = 0
-            max_x = 0
-            min_y = 0
-            max_y = 0
+            min_x = 1000000
+            max_x = -1000000
+            min_y = 1000000
+            max_y = -1000000
 
             for nd in lvl_Nodes:
                 min_x = min(min_x,nd.X)

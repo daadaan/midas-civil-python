@@ -1,5 +1,5 @@
 
-from ._mapi import MidasAPI
+from ._mapi import MidasAPI,NX
 # from ._utils import *
 from ._load import Load_Case
 from ._group import Group
@@ -404,6 +404,18 @@ class Tendon:
         Tendon.Property.clear()
         Tendon.Profile.clear()
         Tendon.Prestress.clear()
+
+    @staticmethod
+    def delete():
+        Tendon.Property.delete()
+        Tendon.Profile.delete()
+        Tendon.Prestress.delete()
+    
+    @staticmethod
+    def sync():
+        Tendon.Property.sync()
+        Tendon.Profile.sync()
+        Tendon.Prestress.sync()
 
 
     class Relaxation:
@@ -835,7 +847,7 @@ class Tendon:
                         else: trans_len_opt = "AUTO2"
                         break
             if trans_len_opt == 'AUTO':
-                trans_len_opt == 'AUTO1'
+                trans_len_opt = 'AUTO1'
 
             self.LENG_OPT = trans_len_opt
             self.BLEN = trans_len_begin
@@ -1014,27 +1026,26 @@ class Tendon:
                         
             return json
         
-
         @classmethod
         def create(cls):
-            __maxNos__ = 100  #500 profiles can be sent in a single request
-            __numItem__ = len(cls.profiles)
-            __nTime__ = int(__numItem__/__maxNos__)+1
+            MidasAPI("PUT","/db/TDNA",cls.json())
+            # __maxNos__ = 100  #500 profiles can be sent in a single request
+            # __numItem__ = len(cls.profiles)
+            # __nTime__ = int(__numItem__/__maxNos__)+1
 
-            if __nTime__ == 1:
-                MidasAPI("PUT","/db/TDNA",cls.json())
-            else:
-                __remainItem__ = __numItem__
-                for n in range(__nTime__):
-                    json = {"Assign":{}}
-                    __nElem_c__ = min(__maxNos__,__remainItem__)
-                    for q in range(__nElem_c__):
-                        elem=cls.profiles[n*__maxNos__+q]
-                        js = _ObjtoJS_Profile(elem)
-                        json["Assign"][elem.ID] = js
-                    MidasAPI("PUT","/db/TDNA",json)
-                    __remainItem__ -= __maxNos__
-
+            # if __nTime__ == 1:
+            #     MidasAPI("PUT","/db/TDNA",cls.json())
+            # else:
+            #     __remainItem__ = __numItem__
+            #     for n in range(__nTime__):
+            #         json = {"Assign":{}}
+            #         __nElem_c__ = min(__maxNos__,__remainItem__)
+            #         for q in range(__nElem_c__):
+            #             elem=cls.profiles[n*__maxNos__+q]
+            #             js = _ObjtoJS_Profile(elem)
+            #             json["Assign"][elem.ID] = js
+            #         MidasAPI("PUT","/db/TDNA",json)
+            #         __remainItem__ -= __maxNos__
 
         @classmethod
         def get(cls):
@@ -1074,7 +1085,7 @@ class Tendon:
             if id > -1 :
                 chk = 0
                 for i in Load_Case.cases:
-                    if load_case in i.NAME: chk = 1
+                    if load_case == i.NAME: chk = 1     
                 if chk == 0: Load_Case("PS", load_case)
                 if load_group != "":
                     chk = 0
@@ -1126,7 +1137,7 @@ class Tendon:
                             tdn_check=1
                             break
                     if not tdn_check: 
-                        print(f'⚠️   "{self.TDN_NAME}" Tendon name is not found for Prestress load application. Prestress load skipped.\n📑  Try Tendon.Profile.sync() to retrieve Profile Names first')
+                        if NX.SHOW_OUPTUT_IN_TERMINAL: print(f'⚠️   "{self.TDN_NAME}" Tendon name is not found for Prestress load application. Prestress load skipped.\n📑  Try Tendon.Profile.sync() to retrieve Profile Names first')
                         continue
 
 
@@ -1162,10 +1173,11 @@ class Tendon:
         @classmethod
         def clear(cls):
             cls.loads=[]
+            cls.ids = []
         
         @classmethod
         def sync(cls):
-            cls.loads = []
+            cls.clear()
             a = cls.get()
             if a != {'message': ''}:
                 for i in a['TDPL'].keys():
