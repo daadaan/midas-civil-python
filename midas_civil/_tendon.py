@@ -299,7 +299,7 @@ def _ObjtoJS_Profile(self):
                     array_y_temp.append({
                             'PT' : [self.P_XYR[j].X,self.P_XYR[j].Y],
                             'bFIX' : _bFix,
-                            'RADIUS' : self.P_XYR[j].R
+                            'RADIUS' : 0 if self.P_XYR[j].R is None else self.P_XYR[j].R   # FORK COMPAT: 1.6 sent 0, not null
                     })
 
             for j in range(len(self.P_XZR)):
@@ -307,7 +307,7 @@ def _ObjtoJS_Profile(self):
                     array_z_temp.append({
                             'PT' : [self.P_XZR[j].X,self.P_XZR[j].Z],
                             'bFIX' : _bFix,
-                            'RADIUS' : self.P_XZR[j].R
+                            'RADIUS' : 0 if self.P_XZR[j].R is None else self.P_XZR[j].R   # FORK COMPAT: 1.6 sent 0, not null
                 })
 
         else:

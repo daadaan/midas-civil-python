@@ -192,6 +192,20 @@ class Boundary:
         # list to store all link instances
         links:list[_ElasticLink] = []
         __maxID__ = 0
+
+        # FORK COMPAT: midas_civil <= 1.7.1 attribute names.  1.7.2 renamed
+        # SDx..SRz to SDX..SRZ (and Direction / Function_ID / Distance_ratio to
+        # DIR / FUNC_ID / DIST_RAT).  A script that sets a link's stiffness
+        # after creating it (U-Girder PN apply_bearing_scheme) would otherwise
+        # write an attribute json() never reads, with no error.
+        def _alias(new):
+            return property(lambda self: getattr(self, new),
+                            lambda self, value: setattr(self, new, value))
+        SDx, SDy, SDz = _alias("SDX"), _alias("SDY"), _alias("SDZ")
+        SRx, SRy, SRz = _alias("SRX"), _alias("SRY"), _alias("SRZ")
+        Direction, Function_ID, Distance_ratio = (_alias("DIR"), _alias("FUNC_ID"),
+                                                  _alias("DIST_RAT"))
+        del _alias
         
         def __init__(self, 
                     i_node: int, 
